@@ -518,6 +518,7 @@ export const localizationBundle = {
     'preference.editor.maxTokenizationLineLength': '最大解析标识长度',
     'preference.editor.quickSuggestionsDelay': '智能提示延迟（毫秒）',
     'preference.editor.largeFile': '超大文件尺寸',
+    'preference.editor.streamLargeFile': '大文件使用流式读取',
     'preference.files.eol': '文件行尾字符',
     'preference.files.trimFinalNewlines': '移除最后的换行符',
     'preference.files.trimTrailingWhitespace': '移除结尾空格',
@@ -701,6 +702,7 @@ export const localizationBundle = {
     'terminal.menu.paste': '粘贴',
     'terminal.menu.clear': '清空',
     'terminal.menu.stop': '终止',
+    'terminal.reconnected.message': '终端已重新连接，新的会话已启动。',
     'terminal.menu.stopGroup': '终止终端',
     'terminal.menu.clearCurrentContent': '清空当前终端日志',
     'terminal.menu.selectCurrentContent': '选中当前终端日志',
@@ -722,6 +724,10 @@ export const localizationBundle = {
     'terminal.killProcess': '结束进程',
     'terminal.process.unHealthy': '*此终端会话已被系统超时回收，请打开新的终端会话来进行操作',
     'terminal.selectCWDForNewTerminal': '为新 terminal 选择当前工作路径',
+    'chat.selectCWDForACP': '为 AI 对话选择工作路径',
+    'chat.defaultCWDSelected': '未选择路径，默认使用：{0}',
+    'chat.switchWorkspaceDir': '切换工作路径',
+    'chat.switchWorkspaceDirHint': '当前路径：{0}，点击切换工作路径（切换会新建会话）',
 
     'view.command.show': '打开 {0}',
 
@@ -1097,6 +1103,8 @@ export const localizationBundle = {
       '控制 Tab 缩进等于的空格数。若启用 `#editor.detectIndentation#`，该设置可能会被覆盖',
     'editor.configuration.fontWeight': '控制字体粗细，接收 "normal" 和 "bold" 关键词或者 1 到 1000 数值。',
     'editor.configuration.largeFileSize': '控制超大文件的自定义体积。(单位：B)',
+    'editor.configuration.largeFileOptimizations': '针对大文件的特殊处理，禁用某些内存密集型功能。',
+    'editor.configuration.streamLargeFile': '当文件超过阈值时，使用流式读取以降低一次性内存占用。',
     'editor.configuration.preferredFormatter': '配置优先使用的格式化器。',
     'editor.configuration.wrapTab': '控制当编辑器 Tab 超过可用空间时，是否使用换行来代替滚动模式。',
     'editor.configuration.enablePreviewFromCodeNavigation': '控制当代码导航从其出发时，编辑器是否仍处于预览模式。',
@@ -1216,6 +1224,7 @@ export const localizationBundle = {
     // #region AI Native
     'aiNative.chat.ai.assistant.name': 'AI 研发助手',
     'aiNative.chat.input.placeholder.default': '可以问我任何问题，输入 @ 可引用内容',
+    'aiNative.chat.input.placeholder.acp': '向 claude-agent-acp 发送消息，输入 @ 引用上下文，/ 使用命令',
     'aiNative.chat.stop.immediately': '我先不想了，有需要可以随时问我',
     'aiNative.chat.error.response': '当前与我互动的人太多，请稍后再试，感谢您的理解与支持',
     'aiNative.chat.code.insert': '插入代码',
@@ -1268,6 +1277,7 @@ export const localizationBundle = {
     'aiNative.operate.chatHistory.delete': '删除',
 
     'aiNative.chat.welcome.loading.text': '初始化中...',
+    'aiNative.chat.acp.initializing.text': '正在初始化 ACP 服务...',
     'aiNative.chat.ai.assistant.limit.message': '{0} 条最早的消息因输入 Tokens 限制而被丢弃',
     'aiNative.inlineDiff.acceptAll': '接受全部',
     'aiNative.inlineDiff.rejectAll': '拒绝全部',
@@ -1309,6 +1319,17 @@ export const localizationBundle = {
     'preference.ai.native.globalRules.description': '这些规则将发送到所有聊天、Agent 中。',
 
     'preference.ai.native.chat.system.prompt': '默认聊天系统提示词',
+
+    'preference.ai.native.agent.configs.title': 'Agent 配置',
+    'preference.ai.native.agent.configs': 'Agent 配置',
+    'preference.ai.native.agent.configs.description': 'Agent 配置，用于配置不同 Agent 的启动命令和参数',
+    'preference.ai.native.agent.configs.markdownDescription':
+      '配置 AI Agent 的命令和参数。示例：\n```json\n{\n  "qwen": {\n    "command": "qwen",\n    "args": ["--acp", "--channel=ACP"],\n    "streaming": true,\n    "description": "Qwen CLI Agent"\n  },\n  "claude-agent-acp": {\n    "command": "claude-agent-acp",\n    "args": [],\n    "streaming": true,\n    "description": "Claude Code ACP Agent"\n  }\n}\n```',
+    'preference.ai.native.agent.configs.command.description': '启动 Agent 的命令',
+    'preference.ai.native.agent.configs.args.description': '传递给 Agent 的参数',
+    'preference.ai.native.agent.configs.streaming.description': '是否支持流式输出',
+    'preference.ai.native.agent.configs.description.description': 'Agent 描述信息',
+    'preference.ai.native.agent.defaultType.description': '用于 AI 聊天和命令的默认 Agent 类型',
     // #endregion AI Native
 
     'webview.webviewTagUnavailable': '非 Electron 环境不支持 webview 标签，请使用 iframe 标签',
