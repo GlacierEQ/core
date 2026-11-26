@@ -1,4 +1,4 @@
-import { AINativeSettingSectionsId, PreferenceSchema } from '@opensumi/ide-core-browser';
+import { AINativeSettingSectionsId, DEFAULT_ACP_THREAD_POOL_SIZE, PreferenceSchema } from '@opensumi/ide-core-browser';
 
 import { CodeEditsRenderType } from '../contrib/intelligent-completions';
 
@@ -12,6 +12,40 @@ export enum ETerminalAutoExecutionPolicy {
   auto = 'auto',
   always = 'always',
 }
+
+export enum EWebMcpProfile {
+  minimal = 'minimal',
+  default = 'default',
+  interactive = 'interactive',
+  full = 'full',
+}
+
+export enum EAIPanelLayout {
+  classic = 'classic',
+  agentic = 'agentic',
+}
+
+export enum EAcpDeliveryMode {
+  minimal = 'minimal',
+  stream = 'stream',
+}
+
+export const WEBMCP_PROFILE_SETTING_ID = 'ai.native.webmcp.profile';
+
+const DEFAULT_AGENT_CONFIGS_PREFERENCE = {
+  qwen: {
+    command: 'qwen',
+    args: ['--acp', '--channel=ACP', '--input-format=stream-json', '--output-format=stream-json'],
+    streaming: true,
+    description: 'Qwen CLI Agent',
+  },
+  'claude-agent-acp': {
+    command: 'claude-agent-acp',
+    args: [],
+    streaming: true,
+    description: 'Claude Code ACP Agent',
+  },
+};
 
 export const aiNativePreferenceSchema: PreferenceSchema = {
   properties: {
@@ -40,6 +74,12 @@ export const aiNativePreferenceSchema: PreferenceSchema = {
       type: 'string',
       enum: ['never', 'always', 'default'],
       default: 'default',
+    },
+    [AINativeSettingSectionsId.PanelLayout]: {
+      type: 'string',
+      enum: [EAIPanelLayout.classic, EAIPanelLayout.agentic],
+      default: EAIPanelLayout.classic,
+      description: 'Controls the AI Native panel layout.',
     },
     [AINativeSettingSectionsId.IntelligentCompletionsPromptEngineeringEnabled]: {
       type: 'boolean',
@@ -165,13 +205,28 @@ export const aiNativePreferenceSchema: PreferenceSchema = {
     },
     [AINativeSettingSectionsId.AgentConfigs]: {
       type: 'object',
+      default: DEFAULT_AGENT_CONFIGS_PREFERENCE,
+      defaultSnippets: [
+        {
+          label: 'acp default agent configs',
+          description: '%preference.ai.native.agent.configs.snippet.description%',
+          bodyText:
+            '{\n\t"qwen": {\n\t\t"command": "qwen",\n\t\t"args": ["--acp", "--channel=ACP", "--input-format=stream-json", "--output-format=stream-json"],\n\t\t"streaming": true,\n\t\t"description": "Qwen CLI Agent"\n\t},\n\t"claude-agent-acp": {\n\t\t"command": "claude-agent-acp",\n\t\t"args": [],\n\t\t"streaming": true,\n\t\t"description": "Claude Code ACP Agent"\n\t}\n}',
+        },
+      ],
+      examples: [DEFAULT_AGENT_CONFIGS_PREFERENCE],
       description: '%preference.ai.native.agent.configs.description%',
       markdownDescription: '%preference.ai.native.agent.configs.markdownDescription%',
+      errorMessage: '%preference.ai.native.agent.configs.errorMessage%',
       additionalProperties: {
         type: 'object',
+        required: ['command'],
+        additionalProperties: false,
+        errorMessage: '%preference.ai.native.agent.configs.item.errorMessage%',
         properties: {
           command: {
             type: 'string',
+            minLength: 1,
             description: '%preference.ai.native.agent.configs.command.description%',
           },
           args: {
@@ -196,7 +251,6 @@ export const aiNativePreferenceSchema: PreferenceSchema = {
     },
     [AINativeSettingSectionsId.DefaultAgentType]: {
       type: 'string',
-      enum: ['qwen', 'claude-agent-acp'],
       default: 'claude-agent-acp',
       description: '%preference.ai.native.agent.defaultType.description%',
     },
@@ -205,6 +259,17 @@ export const aiNativePreferenceSchema: PreferenceSchema = {
       enum: [ETerminalAutoExecutionPolicy.off, ETerminalAutoExecutionPolicy.auto, ETerminalAutoExecutionPolicy.always],
       default: ETerminalAutoExecutionPolicy.auto,
       markdownDescription: '%ai.native.terminal.autorun.description%',
+    },
+    [AINativeSettingSectionsId.WebMcpEnabled]: {
+      type: 'boolean',
+      default: true,
+      description: 'Controls whether OpenSumi built-in WebMCP IDE capabilities are exposed to ACP agents.',
+    },
+    [WEBMCP_PROFILE_SETTING_ID]: {
+      type: 'string',
+      enum: [EWebMcpProfile.minimal, EWebMcpProfile.default, EWebMcpProfile.interactive, EWebMcpProfile.full],
+      default: EWebMcpProfile.default,
+      description: 'Controls which OpenSumi WebMCP tools are exposed to ACP agents.',
     },
     [AINativeSettingSectionsId.CodeEditsTyping]: {
       type: 'boolean',
@@ -218,6 +283,73 @@ export const aiNativePreferenceSchema: PreferenceSchema = {
       type: 'string',
       default: '',
       description: '%preference.ai.native.globalRules.description%',
+    },
+    [AINativeSettingSectionsId.NodePath]: {
+      type: 'string',
+      default: '',
+      description: '%preference.ai-native.acp.nodePath.description%',
+    },
+    [AINativeSettingSectionsId.AcpThreadPoolSize]: {
+      type: 'number',
+      default: DEFAULT_ACP_THREAD_POOL_SIZE,
+      minimum: 1,
+      description: '%preference.ai-native.acp.threadPoolSize.description%',
+    },
+    [AINativeSettingSectionsId.AcpDeliveryMode]: {
+      type: 'string',
+      enum: [EAcpDeliveryMode.minimal, EAcpDeliveryMode.stream],
+      enumDescriptions: [
+        '%preference.ai-native.acp.deliveryMode.minimal%',
+        '%preference.ai-native.acp.deliveryMode.stream%',
+      ],
+      default: EAcpDeliveryMode.stream,
+      description: '%preference.ai-native.acp.deliveryMode.description%',
+    },
+    [AINativeSettingSectionsId.AgentConfigsOverride]: {
+      type: 'object',
+      description: '%preference.ai-native.acp.agents.description%',
+      markdownDescription: '%preference.ai-native.acp.agents.markdownDescription%',
+      additionalProperties: {
+        type: 'object',
+        properties: {
+          command: {
+            type: 'string',
+            description: '%preference.ai-native.acp.agentConfigsOverride.command.description%',
+          },
+          args: {
+            type: 'array',
+            items: {
+              type: 'string',
+            },
+            default: [],
+            description: '%preference.ai-native.acp.agentConfigsOverride.args.description%',
+          },
+          env: {
+            type: 'object',
+            additionalProperties: {
+              type: 'string',
+            },
+            description: '%preference.ai-native.acp.agentConfigsOverride.env.description%',
+            default: {},
+          },
+          defaultModel: {
+            type: 'string',
+            description: 'Default ACP model id to apply when creating or loading a session.',
+          },
+          defaultMode: {
+            type: 'string',
+            description: 'Default ACP mode id to apply when creating or loading a session.',
+          },
+          defaultConfigOptions: {
+            type: 'object',
+            additionalProperties: {
+              anyOf: [{ type: 'string' }, { type: 'boolean' }],
+            },
+            description: 'Default ACP session config option values keyed by config option id.',
+            default: {},
+          },
+        },
+      },
     },
   },
 };

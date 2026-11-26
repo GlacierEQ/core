@@ -26,6 +26,28 @@ export const AI_CHAT_VISIBLE = {
   id: 'ai.chat.visible',
 };
 
+export const AI_PANEL_LAYOUT_CONTEXT = 'aiNative.panelLayout';
+
+export const AI_PANEL_LAYOUT_GET = {
+  id: 'ai-native.panel-layout.get',
+};
+
+export const AI_PANEL_LAYOUT_SET = {
+  id: 'ai-native.panel-layout.set',
+};
+
+export const AI_PANEL_LAYOUT_TOGGLE = {
+  id: 'ai-native.panel-layout.toggle',
+};
+
+export const AI_AGENTIC_WORKBENCH_TOGGLE = {
+  id: 'ai-native.agentic-workbench.toggle',
+};
+
+export const AI_AGENTIC_WORKBENCH_IS_VISIBLE = {
+  id: 'ai-native.agentic-workbench.is-visible',
+};
+
 export const AI_CODE_ACTION = {
   id: 'ai.code.action',
 };

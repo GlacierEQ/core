@@ -47,7 +47,7 @@ import { IIconService } from '@opensumi/ide-theme';
 import { IMarkdownString, MarkdownString } from '@opensumi/monaco-editor-core/esm/vs/base/common/htmlContent';
 
 import { IChatAgentService, IChatInternalService } from '../../common';
-import { ChatRequestModel } from '../chat/chat-model';
+import { ChatRequestModel, IChatProgressResponseContent } from '../chat/chat-model';
 import { ChatService } from '../chat/chat.api.service';
 import { ChatInternalService } from '../chat/chat.internal.service';
 import { ChatRenderRegistry } from '../chat/chat.render.registry';
@@ -69,7 +69,18 @@ interface IChatReplyProps {
   onDidChange?: () => void;
   onDone?: () => void;
   msgId: string;
+  keepReasoningExpandedOnComplete?: boolean;
+  collapseReasoningByDefault?: boolean;
 }
+
+const expandedThinkingIndexSetMap = new Map<string, Set<number>>();
+
+const getReasoningIndexSet = (responseContents: IChatProgressResponseContent[], excludeIndexSet?: Set<number>) =>
+  new Set(
+    responseContents
+      .map((item, index) => (item.kind === 'reasoning' && !excludeIndexSet?.has(index) ? index : -1))
+      .filter((item) => item !== -1),
+  );
 
 const TreeRenderer = (props: { treeData: IChatResponseProgressFileTreeData }) => {
   const labelService = useInjectable<LabelService>(LabelService);
@@ -216,6 +227,8 @@ export const ChatReply = (props: IChatReplyProps) => {
     command,
     history,
     msgId,
+    keepReasoningExpandedOnComplete = false,
+    collapseReasoningByDefault = false,
   } = props;
 
   const [, update] = useReducer((num) => (num + 1) % 1_000_000, 0);
@@ -223,30 +236,49 @@ export const ChatReply = (props: IChatReplyProps) => {
   const iconService = useInjectable<IIconService>(IIconService);
   const contextKeyService = useInjectable<IContextKeyService>(IContextKeyService);
   const aiChatService = useInjectable<ChatInternalService>(IChatInternalService);
+  const agentCwd = aiChatService.sessionModel?.acpTarget?.cwd;
   const chatApiService = useInjectable<ChatService>(ChatServiceToken);
   const chatAgentService = useInjectable<IChatAgentService>(IChatAgentService);
   const chatRenderRegistry = useInjectable<ChatRenderRegistry>(ChatRenderRegistryToken);
+  const expandedThinkingIndexSetKey = request.requestId;
+  const expandedThinkingIndexSetRef = useRef<Set<number>>(
+    new Set(expandedThinkingIndexSetMap.get(expandedThinkingIndexSetKey)),
+  );
+  const [localSafeProgressText, setLocalSafeProgressText] = useState<string>();
   const [collapseThinkingIndexSet, setCollapseThinkingIndexSet] = useState<Set<number>>(
-    !request.response.isComplete
+    (!request.response.isComplete && !collapseReasoningByDefault) ||
+      (keepReasoningExpandedOnComplete && !collapseReasoningByDefault)
       ? new Set()
-      : new Set(
-          request.response.responseContents
-            .map((item, index) => (item.kind === 'reasoning' ? index : -1))
-            .filter((item) => item !== -1),
-        ),
+      : getReasoningIndexSet(request.response.responseContents, expandedThinkingIndexSetRef.current),
   );
 
   useEffect(() => {
-    if (request.response.isComplete) {
+    if (request.response.isComplete && !keepReasoningExpandedOnComplete && !collapseReasoningByDefault) {
       setCollapseThinkingIndexSet(
-        new Set(
-          request.response.responseContents
-            .map((item, index) => (item.kind === 'reasoning' ? index : -1))
-            .filter((item) => item !== -1),
-        ),
+        getReasoningIndexSet(request.response.responseContents, expandedThinkingIndexSetRef.current),
       );
     }
-  }, [request.response.isComplete]);
+  }, [request.response.isComplete, keepReasoningExpandedOnComplete, collapseReasoningByDefault]);
+
+  useEffect(() => {
+    if (request.response.isComplete) {
+      setLocalSafeProgressText(undefined);
+      return;
+    }
+
+    setLocalSafeProgressText(undefined);
+    const workingTimer = window.setTimeout(() => {
+      setLocalSafeProgressText(localize('aiNative.chat.safeProgress.agentWorking'));
+    }, 2000);
+    const stillWorkingTimer = window.setTimeout(() => {
+      setLocalSafeProgressText(localize('aiNative.chat.safeProgress.stillWorking'));
+    }, 8000);
+
+    return () => {
+      window.clearTimeout(workingTimer);
+      window.clearTimeout(stillWorkingTimer);
+    };
+  }, [request.requestId, request.response.isComplete]);
 
   useEffect(() => {
     const disposableCollection = new DisposableCollection();
@@ -283,9 +315,10 @@ export const ChatReply = (props: IChatReplyProps) => {
   }, [relationId, onDidChange, onDone]);
 
   const handleRegenerate = useCallback(() => {
+    expandedThinkingIndexSetMap.delete(expandedThinkingIndexSetKey);
     request.response.reset();
     onRegenerate?.();
-  }, [onRegenerate]);
+  }, [expandedThinkingIndexSetKey, onRegenerate, request.response]);
 
   const renderMarkdown = useCallback(
     (markdown: IMarkdownString) => {
@@ -294,9 +327,9 @@ export const ChatReply = (props: IChatReplyProps) => {
         return <Render content={markdown.value} />;
       }
 
-      return <ChatMarkdown markdown={markdown} fillInIncompleteTokens />;
+      return <ChatMarkdown markdown={markdown} fillInIncompleteTokens agentCwd={agentCwd} />;
     },
-    [chatRenderRegistry, chatRenderRegistry.chatAIRoleRender],
+    [agentCwd, chatRenderRegistry, chatRenderRegistry.chatAIRoleRender],
   );
 
   const renderTreeData = (treeData: IChatResponseProgressFileTreeData) => <TreeRenderer treeData={treeData} />;
@@ -323,6 +356,10 @@ export const ChatReply = (props: IChatReplyProps) => {
         } else if (item.kind === 'reasoning') {
           // 思考中必然为最后一条
           const isThinking = index === request.response.responseContents.length - 1 && !request.response.isComplete;
+          const canToggleThinking = !isThinking || collapseReasoningByDefault;
+          const isCollapsed =
+            collapseThinkingIndexSet.has(index) ||
+            (collapseReasoningByDefault && !expandedThinkingIndexSetRef.current.has(index));
           node = (
             <div className={cls(styles.reasoning, { [styles.thinking]: isThinking })}>
               <Button
@@ -330,28 +367,41 @@ export const ChatReply = (props: IChatReplyProps) => {
                 type='secondary'
                 className={styles.thinking}
                 onClick={() => {
-                  if (isThinking) {
+                  if (!canToggleThinking) {
                     return;
                   }
-                  if (collapseThinkingIndexSet.has(index)) {
-                    collapseThinkingIndexSet.delete(index);
-                  } else {
-                    collapseThinkingIndexSet.add(index);
-                  }
-                  setCollapseThinkingIndexSet(new Set(collapseThinkingIndexSet));
+                  setCollapseThinkingIndexSet((currentSet) => {
+                    const nextSet = new Set(currentSet);
+                    if (isCollapsed) {
+                      nextSet.delete(index);
+                      expandedThinkingIndexSetRef.current.add(index);
+                    } else {
+                      nextSet.add(index);
+                      expandedThinkingIndexSetRef.current.delete(index);
+                    }
+                    if (expandedThinkingIndexSetRef.current.size) {
+                      expandedThinkingIndexSetMap.set(
+                        expandedThinkingIndexSetKey,
+                        new Set(expandedThinkingIndexSetRef.current),
+                      );
+                    } else {
+                      expandedThinkingIndexSetMap.delete(expandedThinkingIndexSetKey);
+                    }
+                    return nextSet;
+                  });
                 }}
               >
                 <Icon iconClass='codicon codicon-sparkle' />
                 <span style={{ marginLeft: 4 }} className={isThinking ? styles.shiny_text : ''}>
                   {localize('aiNative.chat.thinking')}
                 </span>
-                {isThinking ? null : collapseThinkingIndexSet.has(index) ? (
+                {!canToggleThinking ? null : isCollapsed ? (
                   <Icon iconClass='codicon codicon-chevron-right' />
                 ) : (
                   <Icon iconClass='codicon codicon-chevron-down' />
                 )}
               </Button>
-              {!collapseThinkingIndexSet.has(index) ? (
+              {!isCollapsed ? (
                 <div className={styles.reasoning_content}>{renderMarkdown(new MarkdownString(item.content))}</div>
               ) : null}
             </div>
@@ -361,7 +411,12 @@ export const ChatReply = (props: IChatReplyProps) => {
         }
         return <Fragment key={`${item.kind}-${index}`}>{node}</Fragment>;
       }),
-    [request.response.responseContents, collapseThinkingIndexSet],
+    [
+      request.response.responseContents,
+      request.response.isComplete,
+      collapseReasoningByDefault,
+      collapseThinkingIndexSet,
+    ],
   );
 
   const followupNode = React.useMemo(() => {
@@ -398,7 +453,14 @@ export const ChatReply = (props: IChatReplyProps) => {
   }, [request.response.followups]);
 
   if (!request.response.isComplete) {
-    return <ChatThinking message={request.response.responseText}>{contentNode}</ChatThinking>;
+    return (
+      <ChatThinking
+        message={request.response.responseText}
+        thinkingText={request.response.safeProgress?.content || localSafeProgressText}
+      >
+        {contentNode}
+      </ChatThinking>
+    );
   }
 
   return (
@@ -410,6 +472,7 @@ export const ChatReply = (props: IChatReplyProps) => {
       }
       onRegenerate={handleRegenerate}
       requestId={request.requestId}
+      copyContent={request.response.errorDetails ? undefined : request.response.responseText}
     >
       <div className={styles.ai_chat_response_container}>
         {request.response.errorDetails?.message ? (

@@ -5,13 +5,21 @@ import { SumiReadableStream } from '@opensumi/ide-utils/lib/stream';
 import { FileType } from '../file';
 import { IMarkdownString } from '../markdown';
 
-import { AvailableCommand, ListSessionsResponse } from './acp-types';
+import {
+  AcpDebugLogEntry,
+  AvailableCommand,
+  ListSessionsResponse,
+  OpenSumiMcpServerConnectionInfo,
+  SessionNotification,
+} from './acp-types';
 import { AgentProcessConfig } from './agent-types';
 import { IAIReportCompletionOption } from './reporter';
 
 import type { CoreMessage } from 'ai';
 export * from './reporter';
 export type { AvailableCommand };
+
+export type PanelLayoutMode = 'classic' | 'agentic';
 
 export interface IAINativeCapabilities {
   /**
@@ -86,6 +94,10 @@ export interface IDesignLayoutConfig {
    * 是否支持插件注册 Chat 面板
    */
   supportExternalChatPanel?: boolean;
+  /**
+   * Panel layout mode for AI Native.
+   */
+  panelLayout?: PanelLayoutMode;
 }
 
 export interface IAINativeInlineChatConfig {
@@ -175,6 +187,8 @@ export interface IAIBackServiceResponse<T = string> {
   data?: T;
 }
 
+export type AcpDeliveryMode = 'minimal' | 'stream';
+
 export interface IAIBackServiceOption {
   type?: string;
   requestId?: string;
@@ -197,6 +211,50 @@ export interface IAIBackServiceOption {
   trimTexts?: [string, string];
   disabledTools?: string[];
   agentSessionConfig?: AgentProcessConfig;
+  acpDeliveryMode?: AcpDeliveryMode;
+}
+
+export interface AgentSessionModeOption {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+export interface AgentSessionModelOption {
+  modelId: string;
+  name: string;
+  description?: string | null;
+}
+
+export interface AgentSessionStateResult {
+  modes?: AgentSessionModeOption[];
+  currentModeId?: string;
+  models?: AgentSessionModelOption[];
+  currentModelId?: string;
+  configOptions?: Record<string, any>[];
+}
+
+export interface AgentSessionCreateResult extends AgentSessionStateResult {
+  sessionId: string;
+  availableCommands: AvailableCommand[];
+}
+
+/** Standard ACP session operations advertised during initialize. */
+export interface AcpSessionCapabilities {
+  close: boolean;
+  delete: boolean;
+}
+
+export interface AgentSessionLoadResult extends AgentSessionStateResult {
+  sessionId: string;
+  availableCommands?: AvailableCommand[];
+  threadStatus?: ThreadStatus;
+  historyUpdates?: SessionNotification[];
+  messages: Array<{
+    role: 'user' | 'assistant';
+    content: string;
+    timestamp?: number;
+  }>;
 }
 
 /**
@@ -257,26 +315,44 @@ export interface IAIBackService<
    */
   reportCompletion?<I extends IAIReportCompletionOption>(input: I): Promise<void>;
 
-  loadAgentSession?(
-    config: AgentProcessConfig,
-    agentSessionId: string,
-  ): Promise<{
-    sessionId: string;
-    messages: Array<{
-      role: 'user' | 'assistant';
-      content: string;
-      timestamp?: number;
-    }>;
-  }>;
+  loadAgentSession?(config: AgentProcessConfig, agentSessionId: string): Promise<AgentSessionLoadResult>;
+
+  attachSession?(sessionId: string): Promise<StreamResponse>;
+
+  cancelSession?(sessionId: string): Promise<void>;
+
+  disposeSession?(sessionId: string, force?: boolean): Promise<void>;
 
   listSessions?(config: AgentProcessConfig): Promise<ListSessionsResponse>;
 
-  createSession?(config: AgentProcessConfig): Promise<{
-    sessionId: string;
-    availableCommands: AvailableCommand[];
-  }>;
+  getSessionCapabilities?(config: AgentProcessConfig): Promise<AcpSessionCapabilities>;
+
+  closeSession?(sessionId: string): Promise<void>;
+
+  deleteSession?(sessionId: string): Promise<void>;
+
+  createSession?(config: AgentProcessConfig, operationId?: string): Promise<AgentSessionCreateResult>;
+
+  cancelSessionCreation?(operationId: string): Promise<void>;
+
+  /**
+   * Start and initialize idle ACP agent processes for the supplied runtime configuration.
+   * This does not create an ACP session.
+   */
+  warmUpAgentPool?(config: AgentProcessConfig): Promise<void>;
+
+  /**
+   * Declare the latest ACP standby target. Passing undefined clears it.
+   * The Node service owns reconciliation and process-pool capacity.
+   */
+  setAcpStandbyTarget?(config?: AgentProcessConfig): Promise<void>;
 
   setSessionMode?(sessionId: string, modeId: string): Promise<void>;
+  setSessionConfigOption?(sessionId: string, configId: string, value: boolean | string): Promise<void>;
+  setSessionModel?(sessionId: string, model: string): Promise<void>;
+  getAcpDebugLog?(): Promise<AcpDebugLogEntry[]>;
+  clearAcpDebugLog?(): Promise<void>;
+  getOpenSumiMcpServerConnection?(): Promise<OpenSumiMcpServerConnectionInfo>;
 
   ready?(): Promise<boolean>;
 }
@@ -466,6 +542,54 @@ export interface IChatReasoning {
   kind: 'reasoning';
 }
 
+export interface IChatSafeProgress {
+  content: string;
+  kind: 'safeProgress';
+}
+
+export interface IChatRequestAccepted {
+  kind: 'requestAccepted';
+  sessionId: string;
+}
+
+/**
+ * Thread status for ACP agent sessions.
+ * Mirrors the server-side AcpThread ThreadStatus type.
+ */
+export type ThreadStatus =
+  | 'idle'
+  | 'working'
+  | 'stopping'
+  | 'awaiting_prompt'
+  | 'auth_required'
+  | 'errored'
+  | 'disconnected';
+
+export interface IChatThreadStatus {
+  kind: 'threadStatus';
+  threadStatus: ThreadStatus;
+  sessionId: string;
+}
+
+export interface IChatSessionState {
+  kind: 'sessionState';
+  sessionId: string;
+  currentModeId?: string;
+  currentModelId?: string;
+  configOptions?: Record<string, any>[];
+  availableCommands?: AvailableCommand[];
+  title?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface IChatSessionSnapshot extends AgentSessionStateResult {
+  kind: 'sessionSnapshot';
+  sessionId: string;
+  threadStatus: ThreadStatus;
+  availableCommands?: AvailableCommand[];
+  historyUpdates: SessionNotification[];
+}
+
 export type IChatProgress =
   | IChatContent
   | IChatMarkdownContent
@@ -473,7 +597,12 @@ export type IChatProgress =
   | IChatTreeData
   | IChatComponent
   | IChatToolContent
-  | IChatReasoning;
+  | IChatReasoning
+  | IChatSafeProgress
+  | IChatRequestAccepted
+  | IChatThreadStatus
+  | IChatSessionState
+  | IChatSessionSnapshot;
 
 export interface IChatMessage {
   role: ChatMessageRole;
@@ -499,6 +628,7 @@ export interface IHistoryChatMessage extends IChatMessage {
   id: string;
   order: number;
   isSummarized?: boolean; // 添加这个属性，表示消息是否已被总结
+  timestamp?: number;
 
   type?: 'string' | 'component';
   images?: string[];

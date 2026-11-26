@@ -28,11 +28,15 @@ import { ChatSlashCommandItemModel } from '../../chat/chat-model';
 import { ChatProxyService } from '../../chat/chat-proxy.service';
 import { ChatFeatureRegistry } from '../../chat/chat.feature.registry';
 import { AcpChatInternalService } from '../../chat/chat.internal.service.acp';
+import { hasAcpChatSendPayload } from '../../components/acp/chat-input-validation';
 import styles from '../../components/components.module.less';
-import { MCPConfigCommands } from '../../mcp/config/mcp-config.commands';
+import { MCPConfigCommands } from '../../mcp/config/mcp-config.constants';
 import { MCPServerProxyService } from '../../mcp/mcp-server-proxy.service';
 import { MCPToolsDialog } from '../../mcp/mcp-tools-dialog.view';
 import { IChatSlashCommandItem } from '../../types';
+
+import type { AcpTurnDraft } from '../../chat/acp-chat-queued-turns';
+import type { ChatInputHandle } from '../../chat/chat.input.registry';
 
 const INSTRUCTION_BOTTOM = 8;
 const EXPAND_CRITICAL_HEIGHT = 68;
@@ -167,6 +171,7 @@ export interface IAcpChatInputProps {
   placeholder?: string;
   enableOptions?: boolean;
   disabled?: boolean;
+  loading?: boolean;
   sendBtnClassName?: string;
   defaultHeight?: number;
   value?: string;
@@ -178,6 +183,7 @@ export interface IAcpChatInputProps {
   defaultAgentId?: string;
   command: string;
   setCommand: (command: string) => void;
+  onInputHandleReady?: (handle: ChatInputHandle | null) => void;
 }
 
 export const AcpChatInput = React.forwardRef((props: IAcpChatInputProps, ref) => {
@@ -186,6 +192,7 @@ export const AcpChatInput = React.forwardRef((props: IAcpChatInputProps, ref) =>
     onValueChange,
     enableOptions = false,
     disabled = false,
+    loading = disabled,
     defaultHeight = 32,
     autoFocus,
     setTheme,
@@ -209,6 +216,8 @@ export const AcpChatInput = React.forwardRef((props: IAcpChatInputProps, ref) =>
   const [showExpand, setShowExpand] = useState(false);
   const [isExpand, setIsExpand] = useState(false);
   const [placeholder, setPlaceHolder] = useState(localize('aiNative.chat.input.placeholder.default'));
+  const propsRef = useRef(props);
+  propsRef.current = props;
   const aiChatService = useInjectable<AcpChatInternalService>(IChatInternalService);
   const dialogService = useInjectable<IDialogService>(IDialogService);
   const aiNativeConfigService = useInjectable<AINativeConfigService>(AINativeConfigService);
@@ -219,6 +228,38 @@ export const AcpChatInput = React.forwardRef((props: IAcpChatInputProps, ref) =>
   const commandService = useInjectable<CommandService>(CommandService);
 
   const currentAgentIdRef = useLatest(agentId);
+
+  const inputHandle = useMemo<ChatInputHandle>(
+    () => ({
+      restoreDraft: (draft: AcpTurnDraft) => {
+        setValue(draft.message);
+        propsRef.current.onValueChange?.(draft.message);
+        propsRef.current.setAgentId(draft.agentId || '');
+        propsRef.current.setCommand(draft.command || '');
+      },
+      focus: () => textareaRef.current?.focus(),
+      isFocused: () => document.activeElement === textareaRef.current,
+      setExpanded: (expanded: boolean) => {
+        setIsExpand(expanded);
+        propsRef.current.onExpand?.(expanded);
+        if (expanded) {
+          const inputContainer = document.querySelector('#ai_chat_left_container');
+          if (inputContainer) {
+            setInputHeight((inputContainer as HTMLElement).clientHeight - 68 - (propsRef.current.theme ? 32 : 0) - 16);
+          }
+        } else {
+          setInputHeight(propsRef.current.defaultHeight || 32);
+          setShowExpand(false);
+        }
+      },
+    }),
+    [],
+  );
+
+  useEffect(() => {
+    props.onInputHandleReady?.(inputHandle);
+    return () => props.onInputHandleReady?.(null);
+  }, [inputHandle, props.onInputHandleReady]);
 
   const handleShowMCPConfig = React.useCallback(() => {
     commandService.executeCommand(MCPConfigCommands.OPEN_MCP_CONFIG.id);
@@ -339,6 +380,9 @@ export const AcpChatInput = React.forwardRef((props: IAcpChatInputProps, ref) =>
     }
 
     const handleSendLogic = (newValue: string = value) => {
+      if (!hasAcpChatSendPayload({ message: newValue, command })) {
+        return;
+      }
       onSend(newValue, [], agentId, command);
       setValue('');
       setTheme('');
@@ -459,7 +503,7 @@ export const AcpChatInput = React.forwardRef((props: IAcpChatInputProps, ref) =>
   }, [isExpand]);
 
   return (
-    <div className={cls(styles.chat_input_container, focus ? styles.active : null)}>
+    <div data-testid='acp-chat-input' className={cls(styles.chat_input_container, focus ? styles.active : null)}>
       {isShowOptions && (
         <div ref={instructionRef}>
           <InstructionOptions
@@ -494,6 +538,7 @@ export const AcpChatInput = React.forwardRef((props: IAcpChatInputProps, ref) =>
         className={styles.input_wrapper}
         onSend={handleSend}
         onStop={handleStop}
+        loading={loading}
         sendBtnClassName={sendBtnClassName}
         onHeightChange={handleHeightChange}
         height={inputHeight}

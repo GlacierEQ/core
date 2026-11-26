@@ -104,13 +104,30 @@ export interface FooterConfig {
   showThinking?: boolean;
   thinkingEnabled?: boolean;
   onThinkingChange?: (enabled: boolean) => void;
+  configOptions?: Record<string, any>[];
 }
+
+export type MentionInputSubmitResult = void | boolean | { accepted: boolean; draftDisposition?: 'queued' };
+
+export type MentionInputSubmitHandler = (
+  content: string,
+  config?: { model: string; [key: string]: any },
+) => MentionInputSubmitResult | Promise<MentionInputSubmitResult>;
 
 export interface MentionInputProps {
   mentionItems?: MentionItem[]; // 简化为单一菜单项配置
-  onSend?: (content: string, config?: { model: string; [key: string]: any }) => void;
+  onSend?: MentionInputSubmitHandler;
+  onSendImmediately?: MentionInputSubmitHandler;
   onStop?: () => void;
+  onEscape?: () => void;
+  onEmptyArrowUp?: () => boolean;
+  onEmptySubmit?: () => void;
+  hasSendPayload?: () => boolean;
+  onToggleExpanded?: () => void;
+  onUserInput?: () => void;
   placeholder?: string;
+  disabled?: boolean;
+  submitDisabled?: boolean;
   loading?: boolean;
   onSelectionChange?: (value: string) => void;
   onImageUpload?: (files: File[]) => Promise<void>;
@@ -120,6 +137,16 @@ export interface MentionInputProps {
   labelService?: LabelService;
   workspaceService?: IWorkspaceService;
   contextService?: LLMContextService;
+  expanded?: boolean;
+  allowEmptySubmit?: boolean;
+}
+
+export interface MentionInputHandle {
+  getSerializedContent(): string;
+  restoreSerializedContent(content: string): void;
+  focus(): void;
+  isFocused(): boolean;
+  closeTransientUi(): boolean;
 }
 
 export const MENTION_KEYWORD = '@';
