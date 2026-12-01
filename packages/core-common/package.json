@@ -23,7 +23,7 @@
     "@opensumi/events": "^1.0.0",
     "@opensumi/ide-utils": "workspace:*",
     "ai": "^4.3.16",
-    "electron": "^22.3.21"
+    "electron": "^42.2.0"
   },
   "devDependencies": {
     "@opensumi/ide-dev-tool": "workspace:*"
